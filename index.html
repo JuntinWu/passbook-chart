@@ -92,6 +92,10 @@ tfoot td{font-weight:700;border-bottom:0}
 .iconbtn{border:0;background:none;cursor:pointer;color:var(--mute);min-width:36px;min-height:36px;border-radius:6px;font-size:18px}
 .iconbtn:hover{background:var(--soft);color:var(--ink)}
 .planNote{padding:10px 14px}
+.tplGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tplPrev th,.tplPrev td{padding:5px 8px}.tplPrev{font-size:14px}
+#tplMode{align-self:flex-start}
+@media(max-width:480px){.tplGrid{grid-template-columns:1fr 1fr}}
 #selLayer{position:absolute;inset:0;z-index:5;pointer-events:none;touch-action:none}
 #selLayer.on{pointer-events:auto;cursor:crosshair}
 #band{position:absolute;top:0;bottom:0;display:none;pointer-events:none;background:color-mix(in srgb,var(--acc) 11%,transparent);border-inline:2px solid var(--acc)}
@@ -194,6 +198,18 @@ aside{position:static;max-height:none;border-right:0;border-bottom:1px solid var
   <div class="row"><button class="btn" value="cancel" formnovalidate>取消</button><button class="btn pri" id="bParse" type="button">解析</button></div>
 </form></dialog>
 
+<dialog id="dTpl"><form class="dlg" method="dialog" id="fTpl">
+  <h3>套用加碼範本</h3>
+  <div class="seg" role="radiogroup" id="tplMode"><button type="button" data-m="pyr" class="on">金字塔（1:2:3…）</button><button type="button" data-m="flat">每階相同</button></div>
+  <div class="tplGrid">
+    <label class="field">總加碼金額（萬）<input id="tplTotal" type="number" inputmode="decimal" min="1" step="1"></label>
+    <label class="field">每跌幾 % 一階<input id="tplStep" type="number" inputmode="decimal" min="1" max="50" step="1"></label>
+    <label class="field">幾階<input id="tplN" type="number" inputmode="numeric" min="1" max="9" step="1"></label>
+  </div>
+  <table class="tplPrev"><thead><tr><th>回撤</th><th>份數</th><th>金額</th></tr></thead><tbody id="tplPrev"></tbody></table>
+  <p class="note" id="tplNote"></p>
+  <div class="row"><button class="btn" value="cancel" formnovalidate>取消</button><button class="btn pri" type="button" id="bTplOk">套用</button></div>
+</form></dialog>
 <dialog id="dSet"><form class="dlg" method="dialog">
   <h3>設定</h3>
   <fieldset class="maset"><legend>均線（移動平均，依還原後收盤價計算）</legend><div id="maRows"></div>
@@ -735,9 +751,9 @@ document.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' &&
 let plans = store.get('pb:plans', {}), planLines = [];
 const planOf = () => cur && plans[priceCode(cur)];
 const savePlans = () => store.set('pb:plans', plans);
-const wan = n => Math.abs(n) >= 1e4 ? `${fmt(Math.round(n / 1e3) / 10)} 萬` : `$${fmt(Math.round(n))}`;
+const wan = n => Math.abs(n) >= 1e4 ? `${fmt(Math.round(n / 100) / 100)} 萬` : `$${fmt(Math.round(n))}`;
 function planState() {
-  const pl = planOf(); if (!pl || !prices.length) return null;
+  const pl = planOf(); if (!pl || !prices.length || !pl.levels.length) return null;
   const adj = d => d.close * factorAfter(d.time), lowAdj = d => d.low * factorAfter(d.time);
   // 基準價：手動，或「框選結束前／全部」的最高收盤（已還原分割）
   let ref = null, refDate = null;
@@ -775,7 +791,7 @@ function renderPlan() {
   if (!cur) { card.hidden = true; return }
   card.hidden = false;
   if (!pl) {
-    $('#planRef').innerHTML = `<span class="note" style="margin:0">還沒有 ${priceCode(cur)} 的加碼計畫。按「套用範本」建立每跌 10% 一階、每階 50 萬、共 5 階，再自行修改。</span>`;
+    $('#planRef').innerHTML = `<span class="note" style="margin:0">還沒有 ${priceCode(cur)} 的加碼計畫。按「套用範本」選金字塔或平均加碼，設定總金額、每跌幾 % 和階數。</span>`;
     $('#planTb').innerHTML = ''; $('#planFt').innerHTML = ''; $('#planNote').textContent = ''; return;
   }
   const S = planState();
@@ -791,7 +807,7 @@ function renderPlan() {
     return `<tr class="${S.curLv === l ? 'cur' : ''}"><td>${i + 1}</td>
     <td><input type="number" inputmode="decimal" step="1" min="1" max="99" data-f="dd" data-i="${i}" value="${l.dd}" aria-label="回撤百分比">%</td>
     <td>${r2(l.px)}</td>
-    <td><input type="number" inputmode="decimal" step="1" min="0" data-f="amt" data-i="${i}" value="${Math.round(l.amt / 1e3) / 10}" aria-label="計畫金額（萬）"> 萬</td>
+    <td><input type="number" inputmode="decimal" min="0" data-f="amt" data-i="${i}" value="${Math.round(l.amt / 100) / 100}" step="0.01" aria-label="計畫金額（萬）"> 萬</td>
     <td>${l.spent ? wan(l.spent) : '—'}${l.n ? ` <small class="note" style="display:inline">${l.n} 筆</small>` : ''}</td>
     <td><span class="prog"><i><b style="width:${pct * 100}%;background:${colors[l.st]}"></b></i><span class="st${l.st}">${l.st === 0 ? `距現價 ${(dist * 100).toFixed(1)}%` : `${Math.round(pct * 100)}%・${stTxt[l.st]}`}</span></span></td>
     <td>${wan(Math.max(0, l.amt - l.spent))}</td>
@@ -828,11 +844,36 @@ $('#planTb').addEventListener('click', e => {
   const b = e.target.closest('[data-del]'), pl = planOf(); if (!b || !pl) return;
   pl.levels = [...pl.levels].sort((a, c) => a.dd - c.dd); pl.levels.splice(+b.dataset.del, 1); savePlans(); renderPlan();
 });
-$('#bPlanTpl').onclick = () => {
-  if (!cur) return;
+// 範本：金字塔（第 k 階 k 份，越跌買越多）或每階相同；總金額平均分成份數
+let tpl = { mode: 'pyr', total: 250, step: 10, n: 5, ...store.get('pb:tpl', {}) };
+function tplLevels() {
+  const n = Math.max(1, Math.min(9, Math.round(tpl.n))), w = Array.from({ length: n }, (_, k) => tpl.mode === 'pyr' ? k + 1 : 1);
+  const units = w.reduce((a, b) => a + b, 0), unit = tpl.total * 1e4 / units;
+  return { units, unit, levels: w.map((k, i) => ({ dd: Math.round(tpl.step * (i + 1) * 100) / 100, amt: Math.round(unit * k), w: k })) };
+}
+function renderTpl(setInputs = true) {
+  document.querySelectorAll('#tplMode button').forEach(b => b.classList.toggle('on', b.dataset.m === tpl.mode));
+  if (setInputs) { $('#tplTotal').value = tpl.total; $('#tplStep').value = tpl.step; $('#tplN').value = tpl.n }
+  const T = tplLevels(), bad = T.levels[T.levels.length - 1].dd >= 100;
+  $('#tplPrev').innerHTML = T.levels.map(l => `<tr><td>-${l.dd}%</td><td>${l.w} 份</td><td>${fmt(Math.round(l.amt / 100) / 100)} 萬</td></tr>`).join('') +
+    `<tr><td><b>合計</b></td><td><b>${T.units} 份</b></td><td><b>${fmt(tpl.total)} 萬</b></td></tr>`;
+  $('#tplNote').textContent = bad ? '最深一階不能到 -100%，請減少階數或每階 %' : `每份 ${fmt(Math.round(T.unit / 100) / 100)} 萬。套用後會取代 ${cur ? priceCode(cur) : ''} 目前的各階設定，基準設定保留。`;
+  $('#bTplOk').disabled = bad;
+}
+$('#bPlanTpl').onclick = () => { if (!cur) return; renderTpl(); $('#dTpl').showModal() };
+$('#tplMode').onclick = e => { const b = e.target.closest('button'); if (b) { tpl.mode = b.dataset.m; renderTpl() } };
+$('#fTpl').addEventListener('input', e => {
+  const v = parseFloat(e.target.value); if (!(v > 0)) return;
+  if (e.target.id === 'tplTotal') tpl.total = v; else if (e.target.id === 'tplStep') tpl.step = v; else if (e.target.id === 'tplN') tpl.n = v; else return;
+  renderTpl(false);
+});
+$('#bTplOk').onclick = () => {
+  const T = tplLevels(); if (T.levels[T.levels.length - 1].dd >= 100) return;
+  store.set('pb:tpl', tpl);
   const keep = planOf();
-  plans[priceCode(cur)] = { levels: [10, 20, 30, 40, 50].map(dd => ({ dd, amt: 500000 })), ref: keep ? keep.ref : { mode: 'auto' }, show: true };
-  savePlans(); renderPlan(); alertMsg('已套用：每跌 10% 一階、每階 50 萬、共 5 階');
+  plans[priceCode(cur)] = { levels: T.levels.map(({ dd, amt }) => ({ dd, amt })), ref: keep ? keep.ref : { mode: 'auto' }, show: true };
+  savePlans(); $('#dTpl').close(); renderPlan();
+  alertMsg(`已套用${tpl.mode === 'pyr' ? '金字塔' : '平均'}加碼：每跌 ${tpl.step}% 一階、共 ${T.levels.length} 階、總計 ${fmt(tpl.total)} 萬`);
 };
 $('#bPlanAdd').onclick = () => {
   if (!cur) return;
