@@ -76,6 +76,22 @@ section.view{padding:18px max(2.5vw,14px) 40px;display:flex;flex-direction:colum
 .marow b{flex:1;font-variant-numeric:tabular-nums}
 .marow input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
 .maset .btn.sm{align-self:flex-start}
+.planTools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute);cursor:pointer;min-height:34px}
+.planRef{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.planRef .big{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.planRef select,.planRef input{height:36px;border:1px solid var(--line);border-radius:8px;background:var(--soft);padding:0 8px;font-size:15px}
+.planRef input[type=number]{width:100px}.planRef label{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:13px}
+table.plan td input{width:80px}
+.prog{display:flex;align-items:center;gap:8px;min-width:150px}
+.prog i{flex:1;height:8px;border-radius:99px;background:var(--soft);overflow:hidden;display:block;min-width:60px}
+.prog i b{display:block;height:100%;border-radius:99px}
+.st0{color:var(--mute)}.st1{color:#b07800}.st2{color:var(--down)}
+tr.cur td{background:color-mix(in srgb,#e1a400 10%,transparent)}
+tfoot td{font-weight:700;border-bottom:0}
+.iconbtn{border:0;background:none;cursor:pointer;color:var(--mute);min-width:36px;min-height:36px;border-radius:6px;font-size:18px}
+.iconbtn:hover{background:var(--soft);color:var(--ink)}
+.planNote{padding:10px 14px}
 #selLayer{position:absolute;inset:0;z-index:5;pointer-events:none;touch-action:none}
 #selLayer.on{pointer-events:auto;cursor:crosshair}
 #band{position:absolute;top:0;bottom:0;display:none;pointer-events:none;background:color-mix(in srgb,var(--acc) 11%,transparent);border-inline:2px solid var(--acc)}
@@ -149,6 +165,16 @@ aside{position:static;max-height:none;border-right:0;border-bottom:1px solid var
       </div>
       <div class="selcard" id="selCard" hidden></div>
       <div id="chart"><div id="maLeg" aria-live="off"></div><svg id="prof" aria-hidden="true"></svg><div id="ptip" hidden></div><div id="selLayer"><div id="band"></div></div><div id="tip"></div><div class="msg" id="cMsg"><div><b>先匯入你的 e存摺</b>點右上「匯入 e存摺 PDF」，輸入 PDF 密碼（身分證字號）即可解析。</div></div></div>
+    </div>
+    <div class="card" id="planCard">
+      <div class="bar"><strong>加碼計畫</strong><div class="planTools">
+        <label class="chk"><input type="checkbox" id="planShow"> 在圖上顯示</label>
+        <button class="btn sm" type="button" id="bPlanTpl">套用範本</button>
+        <button class="btn sm" type="button" id="bPlanAdd">新增一階</button>
+        <button class="btn sm" type="button" id="bPlanClr">清除計畫</button></div></div>
+      <div class="planRef" id="planRef"></div>
+      <div class="scroll"><table class="plan"><thead><tr><th>階</th><th>回撤</th><th>觸發價</th><th>計畫</th><th>已投入</th><th>進度</th><th>剩餘</th><th></th></tr></thead><tbody id="planTb"></tbody><tfoot id="planFt"></tfoot></table></div>
+      <p class="note planNote" id="planNote"></p>
     </div>
     <div class="card">
       <div class="bar"><strong>交易明細 <span class="note" id="tbCount" style="display:inline"></span></strong><p class="note">價格欄預設為當日收盤價（存摺不含成交價），點一下即可改成實際成交價</p></div>
@@ -282,6 +308,7 @@ $('#bParse').onclick = async () => {
       if (!Array.isArray(got) || got.some(r => !r || !r.date || !r.code)) throw new Error('JSON 格式不符，請匯入本站匯出的檔案');
       { const bk = metaFiles(m)[0]?.broker; if (bk && metaFiles(m).length === 1) got.forEach(r => { if (!r.acct) r.acct = bk }) }
       if (j.edits && typeof j.edits === 'object') { edits = { ...edits, ...j.edits }; store.set('pb:edits', edits) }
+      if (j.plans && typeof j.plans === 'object') { plans = { ...plans, ...j.plans }; store.set('pb:plans', plans) }
     } else {
       if (!window.pdfjsLib) throw new Error('PDF 函式庫載入失敗，請確認網路連線');
       $('#bParse').textContent = '解析中…';
@@ -466,7 +493,7 @@ async function renderChart() {
   catch (e) {
     prices = []; events = []; pxMap = new Map(); adjMap = new Map(); candle.setData([]); vol.setData([]); candle.setMarkers([]);
     msg('抓不到 ' + priceCode(cur) + ' 的股價', `${e.message === 'Failed to fetch' ? '網路被擋住或 FinMind 暫時無法連線' : e.message}<br>可改用「匯入股價 CSV」手動提供。`);
-    renderTable(); renderStats(); return;
+    renderTable(); renderStats(); renderPlan(); return;
   }
   msg('');
   pxMap = new Map(prices.map(d => [d.time, d]));
@@ -508,6 +535,7 @@ function drawSeries() {
   adjMap = new Map(adj.map(d => [d.time, d]));
   candle.setData(adj);
   drawMa(adj);
+  renderPlan();
   vol.setData(adj.map(d => ({ time: d.time, value: d.volume, color: d.close >= d.open ? '#d23a2a40' : '#16935a40' })));
   candle.setMarkers(markers());
   const n = events.length;
@@ -701,6 +729,121 @@ prof.addEventListener('pointerdown', e => {
 });
 document.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' && !ptip.hidden && !(e.target.matches && e.target.matches('#prof rect.hit'))) hidePtip() });
 
+
+/* ---------- 加碼計畫（依回撤分階） ---------- */
+// 每檔一份：{ levels:[{dd:10, amt:500000}], ref:{mode:'auto'|'manual', price, date}, show:true }
+let plans = store.get('pb:plans', {}), planLines = [];
+const planOf = () => cur && plans[priceCode(cur)];
+const savePlans = () => store.set('pb:plans', plans);
+const wan = n => Math.abs(n) >= 1e4 ? `${fmt(Math.round(n / 1e3) / 10)} 萬` : `$${fmt(Math.round(n))}`;
+function planState() {
+  const pl = planOf(); if (!pl || !prices.length) return null;
+  const adj = d => d.close * factorAfter(d.time), lowAdj = d => d.low * factorAfter(d.time);
+  // 基準價：手動，或「框選結束前／全部」的最高收盤（已還原分割）
+  let ref = null, refDate = null;
+  if (pl.ref && pl.ref.mode === 'manual' && pl.ref.price > 0) { ref = +pl.ref.price; refDate = pl.ref.date || null }
+  else {
+    for (const d of prices) { if (sel && d.time > sel.to) break; const v = adj(d); if (ref == null || v > ref) { ref = v; refDate = d.time } }
+  }
+  if (!ref) return null;
+  const last = prices[prices.length - 1], endT = sel ? sel.to : last.time;
+  const endBar = sel ? [...prices].reverse().find(d => d.time <= sel.to) : last;
+  const lv = pl.levels.map(l => ({ ...l, px: ref * (1 - l.dd / 100), spent: 0, n: 0 })).sort((a, b) => a.dd - b.dd);
+  // 是否已觸發：基準日之後（到框選結束）最低價是否跌破觸發價
+  let minLow = Infinity;
+  for (const d of prices) { if (refDate && d.time < refDate) continue; if (d.time > endT) break; minLow = Math.min(minLow, lowAdj(d)) }
+  // 每筆買進依成交價歸到「已跌破的最深一階」；還沒跌到第一階的算加碼區以外
+  let outside = 0, outsideN = 0, noPrice = 0;
+  curRows().forEach((r, i) => {
+    if (r.memo !== BUY) return;
+    if (refDate && r.date < refDate) return;
+    if (sel ? !inSel(r) : false) return;
+    const { p } = priceOf(r, i); if (!p) { noPrice++; return }
+    const pa = p * factorAfter(r.date), amt = p * r.dp;
+    let hit = null; for (const l of lv) if (pa <= l.px) hit = l;
+    if (hit) { hit.spent += amt; hit.n++ } else { outside += amt; outsideN++ }
+  });
+  lv.forEach(l => { l.trig = minLow <= l.px; l.st = l.spent >= l.amt && l.amt > 0 ? 2 : l.trig ? 1 : 0 });
+  const curDd = adj(endBar) / ref - 1;
+  const curLv = lv.filter(l => adj(endBar) <= l.px).pop();
+  return { pl, ref, refDate, lv, outside, outsideN, noPrice, curDd, curLv, endBar, curPx: adj(endBar) };
+}
+function renderPlan() {
+  planLines.forEach(l => candle && candle.removePriceLine(l)); planLines = [];
+  const card = $('#planCard'), pl = planOf();
+  $('#planShow').checked = !pl || pl.show !== false;
+  if (!cur) { card.hidden = true; return }
+  card.hidden = false;
+  if (!pl) {
+    $('#planRef').innerHTML = `<span class="note" style="margin:0">還沒有 ${priceCode(cur)} 的加碼計畫。按「套用範本」建立每跌 10% 一階、每階 50 萬、共 5 階，再自行修改。</span>`;
+    $('#planTb').innerHTML = ''; $('#planFt').innerHTML = ''; $('#planNote').textContent = ''; return;
+  }
+  const S = planState();
+  if (!S) { $('#planRef').innerHTML = '<span class="note">需要股價資料才能計算回撤</span>'; $('#planTb').innerHTML = ''; $('#planFt').innerHTML = ''; return }
+  const r2 = n => fmt(Math.round(n * 100) / 100), manual = pl.ref && pl.ref.mode === 'manual';
+  $('#planRef').innerHTML = `<div><div class="note" style="margin:0">${sel ? '框選區間' : '目前'}回撤</div><span class="big ${S.curDd < 0 ? 'down' : 'up'}">${S.curDd > 0 ? '+' : ''}${(S.curDd * 100).toFixed(1)}%</span>${S.curDd > 0 ? '<span class="note" style="display:inline"> 高於基準</span>' : ''}</div>
+    <div><div class="note" style="margin:0">${S.curLv ? `位於第 ${S.lv.indexOf(S.curLv) + 1} 階（${-S.curLv.dd}%）` : '尚未進入加碼區'}</div><b>${r2(S.curPx)}</b> <span class="note" style="display:inline">／基準 ${r2(S.ref)}${S.refDate ? `（${S.refDate}）` : ''}</span></div>
+    <label>基準<select id="refMode"><option value="auto" ${manual ? '' : 'selected'}>${sel ? '框選結束前最高' : '期間最高收盤'}</option><option value="manual" ${manual ? 'selected' : ''}>自訂</option></select></label>
+    ${manual ? `<label>價格<input type="number" id="refPx" step="0.01" min="0" value="${pl.ref.price || ''}"></label><label>起算日<input type="date" id="refDate" value="${pl.ref.date || ''}"></label>` : ''}`;
+  const colors = ['var(--mute)', '#e1a400', 'var(--down)'], stTxt = ['未觸發', '已觸發', '已完成'];
+  $('#planTb').innerHTML = S.lv.map((l, i) => {
+    const pct = l.amt ? Math.min(1, l.spent / l.amt) : 0, dist = S.curPx ? l.px / S.curPx - 1 : 0;
+    return `<tr class="${S.curLv === l ? 'cur' : ''}"><td>${i + 1}</td>
+    <td><input type="number" inputmode="decimal" step="1" min="1" max="99" data-f="dd" data-i="${i}" value="${l.dd}" aria-label="回撤百分比">%</td>
+    <td>${r2(l.px)}</td>
+    <td><input type="number" inputmode="decimal" step="1" min="0" data-f="amt" data-i="${i}" value="${Math.round(l.amt / 1e3) / 10}" aria-label="計畫金額（萬）"> 萬</td>
+    <td>${l.spent ? wan(l.spent) : '—'}${l.n ? ` <small class="note" style="display:inline">${l.n} 筆</small>` : ''}</td>
+    <td><span class="prog"><i><b style="width:${pct * 100}%;background:${colors[l.st]}"></b></i><span class="st${l.st}">${l.st === 0 ? `距現價 ${(dist * 100).toFixed(1)}%` : `${Math.round(pct * 100)}%・${stTxt[l.st]}`}</span></span></td>
+    <td>${wan(Math.max(0, l.amt - l.spent))}</td>
+    <td><button class="iconbtn" type="button" data-del="${i}" aria-label="刪除第 ${i + 1} 階">×</button></td></tr>`;
+  }).join('') + (S.outsideN ? `<tr><td></td><td colspan="3" class="note" style="text-align:left">加碼區以外（回撤未達 ${S.lv[0] ? S.lv[0].dd : 0}%）</td><td>${wan(S.outside)} <small class="note" style="display:inline">${S.outsideN} 筆</small></td><td colspan="3"></td></tr>` : '');
+  const tp = S.lv.reduce((a, l) => a + l.amt, 0), ts = S.lv.reduce((a, l) => a + l.spent, 0), tr = S.lv.reduce((a, l) => a + Math.max(0, l.amt - l.spent), 0);
+  $('#planFt').innerHTML = `<tr><td colspan="3">合計</td><td>${wan(tp)}</td><td>${wan(ts)}</td><td>${tp ? Math.round(ts / tp * 100) + '%' : ''}</td><td>${wan(tr)}</td><td></td></tr>`;
+  $('#planNote').textContent = `統計${sel ? '框選區間內、' : ''}基準日之後的買進；每筆依成交價歸到已跌破的最深一階。金額用明細表價格（未填成交價時為收盤價），回撤以還原分割後的價格計算。` + (S.noPrice ? `有 ${S.noPrice} 筆缺價格未計入。` : '');
+  // 圖上的加碼線
+  if (pl.show === false || !candle) return;
+  if (!$('#adjOn').checked && events.length) { $('#planNote').textContent += '關閉「還原分割」時不畫加碼線。'; return }
+  const lc = ['#9a948b', '#e1a400', '#16935a'];
+  planLines.push(candle.createPriceLine({ price: S.ref, color: '#9a948b', lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: '基準' }));
+  for (const l of S.lv) planLines.push(candle.createPriceLine({ price: l.px, color: lc[l.st], lineWidth: l.st === 1 ? 2 : 1, lineStyle: 1, axisLabelVisible: true,
+    title: `-${l.dd}% ${l.amt ? Math.round(Math.min(1, l.spent / l.amt) * 100) + '%' : ''}` }));
+}
+$('#planCard').addEventListener('change', e => {
+  const pl = planOf(), t = e.target;
+  if (t.id === 'planShow') { if (pl) { pl.show = t.checked; savePlans(); renderPlan() } return }
+  if (!pl) return;
+  if (t.id === 'refMode') { pl.ref = { ...(pl.ref || {}), mode: t.value }; if (t.value === 'manual' && !pl.ref.price) { const S = planState(); pl.ref.price = S ? Math.round(S.ref * 100) / 100 : '' ; pl.ref.date = S ? S.refDate : '' } }
+  else if (t.id === 'refPx') pl.ref.price = parseFloat(t.value) || 0;
+  else if (t.id === 'refDate') pl.ref.date = t.value;
+  else if (t.dataset.f) {
+    const S = planState(), lvSorted = [...pl.levels].sort((a, b) => a.dd - b.dd), l = lvSorted[+t.dataset.i];
+    const v = parseFloat(t.value);
+    if (t.dataset.f === 'dd' && v > 0 && v < 100) l.dd = v;
+    if (t.dataset.f === 'amt' && v >= 0) l.amt = Math.round(v * 1e4);
+    pl.levels = lvSorted;
+  } else return;
+  savePlans(); renderPlan();
+});
+$('#planTb').addEventListener('click', e => {
+  const b = e.target.closest('[data-del]'), pl = planOf(); if (!b || !pl) return;
+  pl.levels = [...pl.levels].sort((a, c) => a.dd - c.dd); pl.levels.splice(+b.dataset.del, 1); savePlans(); renderPlan();
+});
+$('#bPlanTpl').onclick = () => {
+  if (!cur) return;
+  const keep = planOf();
+  plans[priceCode(cur)] = { levels: [10, 20, 30, 40, 50].map(dd => ({ dd, amt: 500000 })), ref: keep ? keep.ref : { mode: 'auto' }, show: true };
+  savePlans(); renderPlan(); alertMsg('已套用：每跌 10% 一階、每階 50 萬、共 5 階');
+};
+$('#bPlanAdd').onclick = () => {
+  if (!cur) return;
+  const pl = plans[priceCode(cur)] || (plans[priceCode(cur)] = { levels: [], ref: { mode: 'auto' }, show: true });
+  const deepest = pl.levels.reduce((a, l) => Math.max(a, l.dd), 0), last = pl.levels.find(l => l.dd === deepest);
+  if (deepest >= 90) { alertMsg('最深已到 -90%'); return }
+  pl.levels.push({ dd: Math.min(90, deepest + 10), amt: last ? last.amt : 500000 }); savePlans(); renderPlan();
+};
+$('#bPlanClr').onclick = () => { if (!planOf()) return; const k = priceCode(cur), old = plans[k]; delete plans[k]; savePlans(); renderPlan();
+  alertMsg(`已清除 ${k} 的加碼計畫`) };
+
 /* ---------- 框選區間 ---------- */
 let sel = null, selMode = false, drag = null, pend = null, dense = null, mkTimes = [];
 const layer = $('#selLayer'), band = $('#band');
@@ -779,7 +922,7 @@ function onView() { cancelAnimationFrame(rafId); rafId = requestAnimationFrame((
 new ResizeObserver(onView).observe(chartEl);
 
 const money = n => (n < 0 ? '−' : '') + '$' + fmt(Math.round(Math.abs(n)));
-function renderSel() { onView(); renderSelCard() }
+function renderSel() { onView(); renderSelCard(); renderPlan() }
 function renderSelCard() {
   const card = $('#selCard');
   if (!sel) {
@@ -830,7 +973,7 @@ function renderTable() {
     const q = r.memo === SELL ? r.wd : r.dp;
     return `<tr data-d="${snap(r.date) || r.date}"><td>${r.date}</td><td><span class="tag ${cls(r)}">${r.memo}</span></td>
     <td>${r.wd ? fmt(r.wd) : ''}</td><td>${r.dp ? fmt(r.dp) : ''}</td><td>${r.bal == null ? '' : fmt(r.bal)}</td>
-    <td>${trade ? `<input inputmode="decimal" data-k="${key(r, i)}" value="${p ?? ''}" class="${ed ? 'edited' : ''}" aria-label="成交價">` : ''}</td>
+    <td>${trade ? `<input inputmode="decimal" data-k="${key(r, i)}" value="${p == null ? '' : Math.round(p * 100) / 100}" class="${ed ? 'edited' : ''}" aria-label="成交價">` : ''}</td>
     <td>${trade && p && r.memo !== DAY ? fmt(Math.round(p * q)) : ''}</td></tr>`
   }).join('') : `<tr><td colspan="7" class="empty">${sel ? '這段區間沒有存摺異動' : '這個代號沒有存摺異動紀錄，只顯示走勢'}</td></tr>`;
 }
@@ -883,7 +1026,7 @@ $('#bPxOk').onclick = () => {
 $('#bSet').onclick = () => { renderMaRows(); $('#tok').value = store.get('pb:tok', ''); $('#setMsg').textContent = ''; $('#dSet').showModal() };
 $('#bSaveSet').onclick = () => store.set('pb:tok', $('#tok').value.trim());
 // 匯出：交易紀錄＋手動成交價，可再從「匯入」讀回
-const exportData = () => ({ app: 'passbook-chart', version: 1, exportedAt: new Date().toISOString(), meta, edits, rows });
+const exportData = () => ({ app: 'passbook-chart', version: 1, exportedAt: new Date().toISOString(), meta, edits, plans, rows });
 $('#bJson').onclick = () => {
   if (!rows.length) { alertMsg('還沒有交易紀錄可以匯出'); return }
   const blob = new Blob([JSON.stringify(exportData(), null, 2)], { type: 'application/json' });
@@ -894,7 +1037,7 @@ $('#bJson').onclick = () => {
 function alertMsg(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(alertMsg.t); alertMsg.t = setTimeout(() => el.hidden = true, 3000) }
 $('#bExport').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(exportData())); $('#setMsg').textContent = `已複製 ${rows.length} 筆，可存成 .json 之後匯入` } catch { $('#setMsg').textContent = '瀏覽器不允許寫入剪貼簿' } };
 $('#bClearPx').onclick = () => { Object.keys(localStorage).filter(k => k.startsWith('px:')).forEach(k => store.del(k)); $('#setMsg').textContent = '已清除股價快取' };
-$('#bClearAll').onclick = () => { ['pb:rows', 'pb:meta', 'pb:edits', 'pb:cur'].forEach(store.del); rows = []; meta = {}; edits = {}; cur = null; $('#setMsg').textContent = '已清除'; renderAll() };
+$('#bClearAll').onclick = () => { ['pb:rows', 'pb:meta', 'pb:edits', 'pb:cur', 'pb:plans'].forEach(store.del); rows = []; meta = {}; edits = {}; plans = {}; cur = null; $('#setMsg').textContent = '已清除'; renderAll() };
 
 function renderAll() {
   $('#acct').textContent = rows.length ? acctLabel() : '匯入集保 e存摺的「證券存摺登摺資料」PDF，所有資料只留在這台電腦';
